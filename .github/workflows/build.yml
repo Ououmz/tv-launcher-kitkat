@@ -16,7 +16,6 @@ jobs:
       - name: Estrai progetto ZIP
         run: |
           unzip -o "*.zip"
-          # Se lo zip crea una sottocartella unica, sposta tutto nella root
           if [ ! -f "gradlew" ]; then
             SUBDIR=$(find . -maxdepth 2 -name "gradlew" -printf "%h\n" | head -n 1)
             if [ -n "$SUBDIR" ]; then
@@ -31,7 +30,9 @@ jobs:
           distribution: 'temurin'
 
       - name: Imposta Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
 
       - name: Dai permessi a gradlew
         run: chmod +x gradlew
