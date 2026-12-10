@@ -1,0 +1,92 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout codice
+        uses: actions/checkout@v4
+
+      - name: Estrai progetto ZIP
+        run: |
+          unzip -o "*.zip"
+          if [ ! -f "gradlew" ]; then
+            SUBDIR=$(find . -maxdepth 2 -name "gradlew" -printf "%h\n" | head -n 1)
+            if [ -n "$SUBDIR" ]; then
+              cp -r "$SUBDIR"/* .
+            fi
+          fi
+
+      - name: Prepara progetto per build debug
+        run: |
+          find . -maxdepth 4 -name "build.gradle*" -exec sed -i '/google-services/d; /signingConfig/d' {} +
+          if [ ! -f "app/google-services.json" ]; then
+            mkdir -p app
+            echo '{"project_info":{"project_number":"000000000000","project_id":"local-tv-launcher"},"client":[],"configuration_version":"1"}' > app/google-services.json
+          fi
+          python3 - << 'EOF'
+import pathlib, re
+
+for p in pathlib.Path(".").rglob("build.gradle*"):
+    txt = p.read_text(encoding="utf-8", errors="ignore")
+    # Rimuove eventuali blocchi signingConfigs { ... } o secrets { ... } bilanciando le graffe
+    for block in ("signingConfigs", "secrets"):
+        while True:
+            m = re.search(r"\b" + block + r"\s*\{", txt)
+            if not m:
+                break
+            start = m.start()
+            i = m.end() - 1
+            depth = 0
+            end = None
+            for idx in range(i, len(txt)):
+                if txt[idx] == "{":
+                    depth += 1
+                elif txt[idx] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        end = idx + 1
+                        break
+            if end is None:
+                break
+            txt = txt[:start] + txt[end:]
+    # Bilancia eventuali graffe extra rimaste a fine file
+    open_b = txt.count("{")
+    close_b = txt.count("}")
+    if close_b > open_b:
+        diff = close_b - open_b
+        for _ in range(diff):
+            pos = txt.rfind("}")
+            if pos != -1:
+                txt = txt[:pos] + txt[pos+1:]
+    p.write_text(txt, encoding="utf-8")
+EOF
+
+      - name: Imposta Java 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Imposta Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      - name: Dai permessi a gradlew
+        run: chmod +x gradlew
+
+      - name: Compila APK Debug
+        run: ./gradlew assembleDebug
+
+      - name: Carica file APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: TV-Launcher-APK
+          path: app/build/outputs/apk/debug/*.apk
